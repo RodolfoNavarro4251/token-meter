@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "token-meter"
+version = "0.1.0"
+description = "Zero-dependency CLI tool to estimate LLM token counts and API costs across GPT, Claude, and Gemini."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = []
+
+[project.scripts]
+token-meter = "token_meter.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["token_meter*"]
