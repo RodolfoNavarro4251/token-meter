@@ -1,0 +1,93 @@
+name: Build & Publish Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e . pyinstaller
+
+      - name: Build standalone EXE
+        run: |
+          VERSION = "{{ github.ref_name }}".TrimStart("v")
+          pyinstaller --onefile --name "token-meter-\$VERSION-win64" token_meter/cli.py
+
+      - name: Create install.ps1 script
+        shell: pwsh
+        run: |
+          VERSION = "{{ github.ref_name }}".TrimStart("v")
+          repo = "{{ github.repository }}"
+          \$script = @"
+          `$ErrorActionPreference = 'Stop'
+          `\(installDir = "`$env:LOCALAPPDATA\Programs\token-meter" New-Item -ItemType Directory -Force -Path `\)installDir | Out-Null
+          `$url = "https://github.com"
+          `\$dest = "`$installDir\token-meter.exe"
+          Write-Host "Downloading token-meter v$VERSION..." -ForegroundColor Cyan
+          Invoke-WebRequest -Uri `\(url -OutFile `$dest `\)userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+          if (`$userPath -notlike "*`\$installDir*") {
+              [Environment]::SetEnvironmentVariable("Path", "`$userPath;`\$installDir", "User")
+          }
+          Write-Host "✔ token-meter installed to `$dest. Restart your terminal to use 'token-meter'." -ForegroundColor Green
+          "@
+          Set-Content -Path "dist\install.ps1" -Value $script -Encoding UTF8
+
+      - name: Build Windows MSI installer
+        shell: pwsh
+        run: |
+          $VERSION = "${{ github.ref_name }}".TrimStart("v")
+          $exePath = (Resolve-Path "dist\token-meter-$VERSION-win64.exe").Path
+          $wxs = @"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <Wix xmlns="http://microsoft.com">
+            <Product Id="*" Name="token-meter" Language="1033" Version="$VERSION.0" Manufacturer="RodolfoNavarro4251" UpgradeCode="4c9e2a1b-7d3f-4e8a-9b2c-6f1d8e3a5b7c">
+              <Package InstallerVersion="200" Compressed="yes" InstallScope="perUser" />
+              <MajorUpgrade DowngradeErrorMessage="A newer version of token-meter is already installed." />
+              <MediaTemplate EmbedCab="yes" />
+              <Feature Id="ProductFeature" Title="token-meter CLI" Level="1">
+                <ComponentRef Id="MainExecutable" />
+                <ComponentRef Id="PathEnv" />
+              </Feature>
+              <Directory Id="TARGETDIR" Name="SourceDir">
+                <Directory Id="LocalAppDataFolder">
+                  <Directory Id="INSTALLFOLDER" Name="token-meter">
+                    <Component Id="MainExecutable" Guid="9f8e7d6c-5b4a-4321-8765-1a2b3c4d5e6f">
+                      <File Id="TokenMeterExe" Source="$exePath" Name="token-meter.exe" KeyPath="yes" />
+                    </Component>
+                    <Component Id="PathEnv" Guid="7a6b5c4d-3e2f-4190-9876-5e4d3c2b1a0f">
+                      <Environment Id="PATH" Name="PATH" Value="[INSTALLFOLDER]" Permanent="no" Part="last" Action="set" System="no" />
+                    </Component>
+                  </Directory>
+                </Directory>
+              </Directory>
+            </Product>
+          </Wix>
+          "@
+          Set-Content -Path "installer.wxs" -Value $wxs -Encoding UTF8
+          & "$env:WIX\bin\candle.exe" installer.wxs
+          & "$env:WIX\bin\light.exe" installer.wixobj -out "dist\token-meter-$VERSION-x64.msi"
+
+      - name: Upload assets to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/token-meter-*-win64.exe
+            dist/token-meter-*-x64.msi
+            dist/install.ps1
