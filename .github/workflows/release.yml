@@ -26,28 +26,32 @@ jobs:
           pip install -e . pyinstaller
 
       - name: Build standalone EXE
+        shell: pwsh
         run: |
-          VERSION = "{{ github.ref_name }}".TrimStart("v")
-          pyinstaller --onefile --name "token-meter-\$VERSION-win64" token_meter/cli.py
+          $VERSION = "${{ github.ref_name }}".TrimStart("v")
+          pyinstaller --onefile --name "token-meter-$VERSION-win64" token_meter/cli.py
 
       - name: Create install.ps1 script
         shell: pwsh
         run: |
-          VERSION = "{{ github.ref_name }}".TrimStart("v")
-          repo = "{{ github.repository }}"
-          \$script = @"
-          `$ErrorActionPreference = 'Stop'
-          `\(installDir = "`$env:LOCALAPPDATA\Programs\token-meter" New-Item -ItemType Directory -Force -Path `\)installDir | Out-Null
-          `$url = "https://github.com"
-          `\$dest = "`$installDir\token-meter.exe"
-          Write-Host "Downloading token-meter v$VERSION..." -ForegroundColor Cyan
-          Invoke-WebRequest -Uri `\(url -OutFile `$dest `\)userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-          if (`$userPath -notlike "*`\$installDir*") {
-              [Environment]::SetEnvironmentVariable("Path", "`$userPath;`\$installDir", "User")
-          }
-          Write-Host "✔ token-meter installed to `$dest. Restart your terminal to use 'token-meter'." -ForegroundColor Green
-          "@
-          Set-Content -Path "dist\install.ps1" -Value $script -Encoding UTF8
+          $VERSION = "${{ github.ref_name }}".TrimStart("v")
+          $repo = "${{ github.repository }}"
+          $url = "https://github.com"
+          $lines = @(
+            '$ErrorActionPreference = "Stop"',
+            '$installDir = "$env:LOCALAPPDATA\Programs\token-meter"',
+            'New-Item -ItemType Directory -Force -Path $installDir | Out-Null',
+            "`$url = `"$url`"",
+            '$dest = "$installDir\token-meter.exe"',
+            "Write-Host `"Downloading token-meter v$VERSION...`" -ForegroundColor Cyan",
+            'Invoke-WebRequest -Uri $url -OutFile $dest',
+            '$userPath = [Environment]::GetEnvironmentVariable("Path", "User")',
+            'if ($userPath -notlike "*$installDir*") {',
+            '    [Environment]::SetEnvironmentVariable("Path", "$userPath;$installDir", "User")',
+            '}',
+            'Write-Host "Installed token-meter to $dest. Restart your terminal to run it." -ForegroundColor Green'
+          )
+          $lines -join "`r`n" | Set-Content -Path "dist\install.ps1" -Encoding UTF8
 
       - name: Build Windows MSI installer
         shell: pwsh
